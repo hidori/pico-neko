@@ -19,7 +19,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 
-#include "neko_bitmaps.h"
+#include "src/neko_bitmaps.h"
 
 // ---------------------------------------------------------------
 // ハードウェア設定

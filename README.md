@@ -26,7 +26,16 @@ OLED と MPU6050 の電源は 3.3V につないでください。
   - Adafruit GFX Library
   - MPU6050 はライブラリを使わず、Wire でレジスタを直接読みます。
 
-`rp2040zero-xneko/rp2040zero-xneko.ino` を開いて書き込みます。
+リポジトリ直下の `rp2040zero-xneko.ino` を開いて書き込みます。Arduino IDE はスケッチのフォルダ名と .ino の名前が同じであることを求めるので、クローン先のフォルダ名は `rp2040zero-xneko` のままにしてください（`git clone` の既定のままで大丈夫です）。
+
+## ファイル構成
+
+| パス | 内容 |
+| --- | --- |
+| `rp2040zero-xneko.ino` | スケッチ本体 |
+| `src/neko_bitmaps.h` | 猫のビットマップ |
+
+`src/` 以下は Arduino IDE がスケッチの一部として自動でビルドします。
 
 ## 遊び方
 
@@ -56,6 +65,6 @@ OLED と MPU6050 の電源は 3.3V につないでください。
 
 ## 出典とライセンス
 
-猫のビットマップ（`rp2040zero-xneko/neko_bitmaps.h`）は、Masayuki Koba さんの xneko（[masayuki-koba/xneko](https://github.com/masayuki-koba/xneko) の `bitmaps/*.xbm`）を C 配列に変換したものです。xneko は原作者により Public Domain Software として公開されており、README と xneko.c に「転載・改良は自由に行って下さい」と明記されています。
+猫のビットマップ（`src/neko_bitmaps.h`）は、Masayuki Koba さんの xneko（[masayuki-koba/xneko](https://github.com/masayuki-koba/xneko) の `bitmaps/*.xbm`）を C 配列に変換したものです。xneko は原作者により Public Domain Software として公開されており、README と xneko.c に「転載・改良は自由に行って下さい」と明記されています。
 
 猫の状態遷移と 8 方向の判定は、xneko.c の処理をもとにしています。
