@@ -54,9 +54,10 @@ OLED と MPU6050 の電源は 3.3V につないでください。
 
 | 定数 | 内容 | 初期値 |
 | --- | --- | --- |
-| `TICK_MS` | 1 コマの時間 | 125 ms（xneko と同じ） |
-| `NEKO_SPEED` | 1 コマの移動量 | 16 px（xneko と同じ） |
-| `NEKO_*_TIME` | 各状態の長さ（2 コマで 1） | xneko と同じ |
+| `ANIM_FRAME_MS` | 絵の切り替え間隔 | 250 ms（xneko は 125 ms） |
+| `NEKO_*_MS` | 各状態の長さ | xneko の 2 倍（お座りから寝るまで約 10 秒） |
+| `NEKO_SPEED_PX_PER_SEC` | 走る速さ | 128 px/秒（xneko と同じ） |
+| `FRAME_MS` | 傾きの読み取り・位置の更新・画面の書き換えの周期 | 40 ms |
 | `TILT_ON_DEG` / `TILT_OFF_DEG` | 傾いたとみなす角度 / 水平に戻ったとみなす角度 | 8° / 6° |
 | `TILT_SWAP_XY` / `TILT_INVERT_X` / `TILT_INVERT_Y` | センサーの軸と画面の向きの対応 | MPU6050 の +X が画面の右、+Y が画面の上 |
 | `BUTTON_LONGPRESS_MS` | 長押しとみなす時間 | 1000 ms |

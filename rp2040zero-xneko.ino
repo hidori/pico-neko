@@ -37,24 +37,32 @@ const int SCREEN_H = 64;
 // ---------------------------------------------------------------
 // 調整用の値
 // ---------------------------------------------------------------
-// 時間・速度は xneko と同じ
-const uint32_t TICK_MS = 125;       // xneko の INTERVAL (125000us)
-const int NEKO_SPEED   = 16;        // 1 コマあたりの移動量 (ピクセル)
+// 処理と描画の周期。傾きの読み取り、位置の更新、画面の書き換えをこの周期で行う
+const uint32_t FRAME_MS = 40;
 
-// 状態カウンタは 2 コマ (250ms) に 1 増える (xneko と同じ)
-const int NEKO_STOP_TIME  = 4;
-const int NEKO_JARE_TIME  = 10;
-const int NEKO_KAKI_TIME  = 4;
-const int NEKO_AKUBI_TIME = 3;
-const int NEKO_AWAKE_TIME = 3;
-const int NEKO_TOGI_TIME  = 10;
+// 絵の切り替え間隔 (xneko は 125ms)
+const uint32_t ANIM_FRAME_MS = 250;
+
+// 走る速さ (ピクセル/秒)。xneko の 16px/125ms と同じ
+const float NEKO_SPEED_PX_PER_SEC = 128.0f;
+
+// 各状態の長さ (ms)。xneko の 2 倍
+const uint32_t NEKO_STOP_MS  = 2000;   // お座り
+const uint32_t NEKO_JARE_MS  = 5000;   // 顔を洗う
+const uint32_t NEKO_KAKI_MS  = 2000;   // 頭をかく
+const uint32_t NEKO_AKUBI_MS = 1500;   // あくび
+const uint32_t NEKO_AWAKE_MS = 1500;   // 目覚め
+const uint32_t NEKO_TOGI_MS  = 5000;   // 壁をカリカリ
+
+// 寝ているときは、絵を何コマごとに切り替えるか (xneko と同じ 4 コマ)
+const uint32_t SLEEP_ANIM_FRAMES = 4;
 
 // 傾きの不感帯 (度)。ON を超えたら傾いた、OFF を下回ったら水平とみなす
 const float TILT_ON_DEG  = 8.0f;
 const float TILT_OFF_DEG = 6.0f;
 
 // 加速度の平滑化係数 (0 < a <= 1。小さいほど滑らか)
-const float ACCEL_SMOOTHING = 0.3f;
+const float ACCEL_SMOOTHING = 0.12f;  // FRAME_MS ごとに適用
 
 // センサーの軸と画面の向きの対応。
 // 初期値は「MPU6050 の +X が画面の右、+Y が画面の上」を想定 (推定)。
@@ -124,8 +132,6 @@ const AnimationPattern ANIMATION[NEKO_STATE_COUNT] = {
   { neko_rtogi1,   neko_rtogi2   },  // NEKO_R_TOGI
 };
 
-const int MAX_TICK = 9999;  // 奇数であること (xneko と同じ)
-
 // ---------------------------------------------------------------
 // 保存データ
 // ---------------------------------------------------------------
@@ -148,10 +154,9 @@ Adafruit_SSD1306 display(SCREEN_W, SCREEN_H, &Wire, -1);
 Settings settings;
 
 NekoState nekoState = NEKO_STOP;
-int nekoTickCount  = 0;
-int nekoStateCount = 0;
-int nekoX = 0, nekoY = 0;           // 世界座標 (猫の左上)
-int nekoMoveDx = 0, nekoMoveDy = 0; // 直前の移動方向 (壁判定に使う)
+uint32_t nekoStateStartedAt = 0;    // 今の状態に入った時刻 (ms)
+float nekoX = 0, nekoY = 0;         // 世界座標 (猫の左上)
+float nekoMoveDx = 0, nekoMoveDy = 0; // 直前の移動方向 (壁判定に使う)
 
 // 傾き
 bool  mpuOk = false;
@@ -166,7 +171,7 @@ uint32_t buttonChangedAt = 0;
 uint32_t buttonPressedAt = 0;
 bool     longPressHandled = false;
 
-uint32_t lastTickAt = 0;
+uint32_t lastFrameAt = 0;
 
 const float SIN_PI_PER_8        = sinf(M_PI / 8.0f);
 const float SIN_PI_PER_8_TIMES3 = sinf(M_PI / 8.0f * 3.0f);
@@ -317,20 +322,12 @@ bool loadSettings() {
 // 猫 (xneko の処理をもとにしている)
 // ---------------------------------------------------------------
 void setNekoState(NekoState state) {
-  nekoTickCount = 0;
-  nekoStateCount = 0;
+  nekoStateStartedAt = millis();
   nekoState = state;
 }
 
-void tickCount() {
-  if (++nekoTickCount >= MAX_TICK) {
-    nekoTickCount = 0;
-  }
-  if (nekoTickCount % 2 == 0) {
-    if (nekoStateCount < MAX_TICK) {
-      nekoStateCount++;
-    }
-  }
+uint32_t nekoStateElapsed() {
+  return millis() - nekoStateStartedAt;
 }
 
 void resetNeko() {
@@ -341,25 +338,24 @@ void resetNeko() {
   setNekoState(NEKO_STOP);
 }
 
-// 傾きから移動量を求める (xneko の CalcDxDy に相当)
-void calcDxDy(int &dx, int &dy) {
+// 傾きから移動方向 (単位ベクトル) を求める。水平なら false
+bool tiltDirection(float &ux, float &uy) {
+  ux = 0;
+  uy = 0;
   if (!tilted) {
-    dx = 0;
-    dy = 0;
-    return;
+    return false;
   }
   float len = sqrtf(tiltScreenX * tiltScreenX + tiltScreenY * tiltScreenY);
   if (len < 1e-6f) {
-    dx = 0;
-    dy = 0;
-    return;
+    return false;
   }
-  dx = (int)lroundf(NEKO_SPEED * tiltScreenX / len);
-  dy = (int)lroundf(NEKO_SPEED * tiltScreenY / len);
+  ux = tiltScreenX / len;
+  uy = tiltScreenY / len;
+  return true;
 }
 
 // 移動方向から状態を決める (xneko の NekoDirection と同じ判定)
-NekoState directionState(int dx, int dy) {
+NekoState directionState(float dx, float dy) {
   if (dx == 0 && dy == 0) {
     return NEKO_STOP;
   }
@@ -382,9 +378,18 @@ NekoState directionState(int dx, int dy) {
   }
 }
 
-void nekoDirection(int dx, int dy) {
+bool isMoveState(NekoState s) {
+  return s >= NEKO_U_MOVE && s <= NEKO_DR_MOVE;
+}
+
+void nekoDirection(float dx, float dy) {
   NekoState newState = directionState(dx, dy);
-  if (nekoState != newState) {
+  if (nekoState == newState) {
+    return;
+  }
+  if (isMoveState(nekoState) && isMoveState(newState)) {
+    nekoState = newState;  // 走りながら向きを変えるときは、絵の切り替えの周期を保つ
+  } else {
     setNekoState(newState);
   }
 }
@@ -405,44 +410,44 @@ bool wallTogiState(NekoState &state) {
   return true;
 }
 
-void nekoThink() {
-  int dx, dy;
-  calcDxDy(dx, dy);
-
-  tickCount();
+// FRAME_MS ごとに呼ぶ。dt は前回からの経過時間 (秒)
+void nekoThink(float dt) {
+  float ux, uy;
+  bool moving = tiltDirection(ux, uy);
+  uint32_t elapsed = nekoStateElapsed();
 
   switch (nekoState) {
     case NEKO_STOP:
-      if (tilted) { setNekoState(NEKO_AWAKE); break; }
-      if (nekoStateCount < NEKO_STOP_TIME) break;
+      if (moving) { setNekoState(NEKO_AWAKE); break; }
+      if (elapsed < NEKO_STOP_MS) break;
       setNekoState(NEKO_JARE);
       break;
 
     case NEKO_JARE:
-      if (tilted) { setNekoState(NEKO_AWAKE); break; }
-      if (nekoStateCount < NEKO_JARE_TIME) break;
+      if (moving) { setNekoState(NEKO_AWAKE); break; }
+      if (elapsed < NEKO_JARE_MS) break;
       setNekoState(NEKO_KAKI);
       break;
 
     case NEKO_KAKI:
-      if (tilted) { setNekoState(NEKO_AWAKE); break; }
-      if (nekoStateCount < NEKO_KAKI_TIME) break;
+      if (moving) { setNekoState(NEKO_AWAKE); break; }
+      if (elapsed < NEKO_KAKI_MS) break;
       setNekoState(NEKO_AKUBI);
       break;
 
     case NEKO_AKUBI:
-      if (tilted) { setNekoState(NEKO_AWAKE); break; }
-      if (nekoStateCount < NEKO_AKUBI_TIME) break;
+      if (moving) { setNekoState(NEKO_AWAKE); break; }
+      if (elapsed < NEKO_AKUBI_MS) break;
       setNekoState(NEKO_SLEEP);
       break;
 
     case NEKO_SLEEP:
-      if (tilted) { setNekoState(NEKO_AWAKE); break; }
+      if (moving) { setNekoState(NEKO_AWAKE); break; }
       break;
 
     case NEKO_AWAKE:
-      if (nekoStateCount < NEKO_AWAKE_TIME) break;
-      nekoDirection(dx, dy);
+      if (elapsed < NEKO_AWAKE_MS) break;
+      nekoDirection(ux, uy);
       break;
 
     case NEKO_U_MOVE:
@@ -453,7 +458,7 @@ void nekoThink() {
     case NEKO_UR_MOVE:
     case NEKO_DL_MOVE:
     case NEKO_DR_MOVE:
-      if (dx == 0 && dy == 0) {
+      if (!moving) {
         // 水平に戻った: 壁際ならカリカリ、そうでなければその場でお座り
         NekoState togi;
         if (wallTogiState(togi)) {
@@ -464,19 +469,19 @@ void nekoThink() {
         break;
       }
       // 傾いている間は走り続ける。壁に着いたら壁際で走るアニメーションを続ける
-      nekoMoveDx = dx;
-      nekoMoveDy = dy;
-      nekoX = constrain(nekoX + dx, 0, WORLD_W - BITMAP_W);
-      nekoY = constrain(nekoY + dy, 0, WORLD_H - BITMAP_H);
-      nekoDirection(dx, dy);
+      nekoMoveDx = ux;
+      nekoMoveDy = uy;
+      nekoX = constrain(nekoX + ux * NEKO_SPEED_PX_PER_SEC * dt, 0.0f, (float)(WORLD_W - BITMAP_W));
+      nekoY = constrain(nekoY + uy * NEKO_SPEED_PX_PER_SEC * dt, 0.0f, (float)(WORLD_H - BITMAP_H));
+      nekoDirection(ux, uy);
       break;
 
     case NEKO_U_TOGI:
     case NEKO_D_TOGI:
     case NEKO_L_TOGI:
     case NEKO_R_TOGI:
-      if (tilted) { setNekoState(NEKO_AWAKE); break; }
-      if (nekoStateCount < NEKO_TOGI_TIME) break;
+      if (moving) { setNekoState(NEKO_AWAKE); break; }
+      if (elapsed < NEKO_TOGI_MS) break;
       setNekoState(NEKO_KAKI);
       break;
 
@@ -493,8 +498,8 @@ void drawWorld() {
   // 猫が画面中央に来るように世界を覗く
   int catScreenX = (SCREEN_W - BITMAP_W) / 2;
   int catScreenY = (SCREEN_H - BITMAP_H) / 2;
-  int viewX = nekoX - catScreenX;
-  int viewY = nekoY - catScreenY;
+  int viewX = (int)lroundf(nekoX) - catScreenX;
+  int viewY = (int)lroundf(nekoY) - catScreenY;
 
   display.clearDisplay();
 
@@ -503,12 +508,11 @@ void drawWorld() {
 
   // 猫 (xneko と同じく、寝ているときだけ絵の切り替えをゆっくりにする)
   const AnimationPattern &pat = ANIMATION[nekoState];
-  const uint8_t *bits;
-  if (nekoState != NEKO_SLEEP) {
-    bits = (nekoTickCount % 2 == 0) ? pat.tickEven : pat.tickOdd;
-  } else {
-    bits = (nekoTickCount % 8 <= 3) ? pat.tickEven : pat.tickOdd;
+  uint32_t animFrame = nekoStateElapsed() / ANIM_FRAME_MS;
+  if (nekoState == NEKO_SLEEP) {
+    animFrame /= SLEEP_ANIM_FRAMES;
   }
+  const uint8_t *bits = (animFrame % 2 == 0) ? pat.tickEven : pat.tickOdd;
   display.drawXBitmap(catScreenX, catScreenY, bits, BITMAP_W, BITMAP_H, SSD1306_WHITE);
 
   display.display();
@@ -609,20 +613,19 @@ void setup() {
 
   resetNeko();
   drawWorld();
-  lastTickAt = millis();
+  lastFrameAt = millis();
 }
 
 void loop() {
   updateButton();
 
   uint32_t now = millis();
-  if (now - lastTickAt >= TICK_MS) {
-    lastTickAt += TICK_MS;
-    if (now - lastTickAt >= TICK_MS) {
-      lastTickAt = now;  // 大きく遅れたら追いつかずに捨てる
-    }
+  uint32_t delta = now - lastFrameAt;
+  if (delta >= FRAME_MS) {
+    lastFrameAt = now;
+    float dt = min(delta, (uint32_t)(FRAME_MS * 4)) / 1000.0f;  // 大きく遅れても飛びすぎないように
     updateTilt();
-    drawWorld();   // xneko と同じく、描いてから次の状態を考える
-    nekoThink();
+    nekoThink(dt);
+    drawWorld();
   }
 }
