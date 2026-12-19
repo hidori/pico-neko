@@ -1,4 +1,4 @@
-# xneko for RP2040-Zero
+# xneko for Raspberry Pi Pico
 
 X Window 版 [xneko](https://github.com/masayuki-koba/xneko) の猫を、RP2040-Zero と小さな OLED で飼う素朴な電子ペットです。
 
