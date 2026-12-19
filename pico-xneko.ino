@@ -79,8 +79,8 @@ const uint32_t BUTTON_LONGPRESS_MS = 1000;
 // 世界
 const int WORLD_W  = 256;
 const int WORLD_H  = 256;
-const int BITMAP_W = 32;
-const int BITMAP_H = 32;
+const int BITMAP_W = NEKO_BITMAP_W;  // 猫の絵の大きさ (src/neko_bitmaps.h)
+const int BITMAP_H = NEKO_BITMAP_H;
 
 // ---------------------------------------------------------------
 // 猫の状態 (xneko と同じ並び)
