@@ -1,6 +1,6 @@
 # xneko for Raspberry Pi Pico
 
-X Window 版 [xneko](https://github.com/masayuki-koba/xneko) の猫を、RP2040-Zero と小さな OLED で飼う素朴な電子ペットです。
+X Window 版 [xneko](https://github.com/masayuki-koba/xneko) の猫を、Raspberry Pi Pico などの RP2040 ボードと小さな OLED で飼う素朴な電子ペットです。
 
 猫は 256x256 の枠に囲まれた世界にいて、128x64 の OLED は猫を常に画面中央にとらえてその世界を覗きます。本体を傾けると、猫は傾けた方向（8 方向）に走ります。
 
@@ -8,31 +8,33 @@ X Window 版 [xneko](https://github.com/masayuki-koba/xneko) の猫を、RP2040-
 
 | 部品 | 接続 |
 | --- | --- |
-| RP2040-Zero (Waveshare) | |
+| RP2040 ボード（作者の環境は Waveshare RP2040-Zero） | |
 | OLED 128x64 SSD1306 (I2C, 0x3C) | SDA = GP4, SCL = GP5 |
 | MPU6050 (I2C, 0x68) | SDA = GP4, SCL = GP5（OLED と共用） |
 | タクトスイッチ | GP29 と GND の間。MCU 内蔵プルアップを使用 |
 
 OLED と MPU6050 の電源は 3.3V につないでください。
 
+ピン番号はスケッチ先頭の `PIN_I2C_SDA`、`PIN_I2C_SCL`、`PIN_BUTTON` で変えられます。Raspberry Pi Pico では GP29 がピンヘッダーに出ていない（基板上で VSYS の電圧測定につながっている）ので、`PIN_BUTTON` を空いている GPIO に変えてください。
+
 ## 開発環境
 
 - Arduino IDE
 - ボード定義: [arduino-pico](https://github.com/earlephilhower/arduino-pico)（Earle Philhower 版）
   - 「追加のボードマネージャの URL」に `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` を追加し、ボードマネージャで「Raspberry Pi Pico/RP2040/RP2350」をインストールします。
-  - 「ツール → ボード」で **Waveshare RP2040 Zero** を選びます。
+  - 「ツール → ボード」で使うボードを選びます（RP2040-Zero なら **Waveshare RP2040 Zero**、Pico なら **Raspberry Pi Pico**）。
 - ライブラリ（ライブラリマネージャからインストール）
   - Adafruit SSD1306
   - Adafruit GFX Library
   - MPU6050 はライブラリを使わず、Wire でレジスタを直接読みます。
 
-リポジトリ直下の `rp2040zero-xneko.ino` を開いて書き込みます。Arduino IDE はスケッチのフォルダ名と .ino の名前が同じであることを求めるので、クローン先のフォルダ名は `rp2040zero-xneko` のままにしてください（`git clone` の既定のままで大丈夫です）。
+リポジトリ直下の `pico-xneko.ino` を開いて書き込みます。Arduino IDE はスケッチのフォルダ名と .ino の名前が同じであることを求めるので、クローン先のフォルダ名は `pico-xneko` のままにしてください（`git clone` の既定のままで大丈夫です）。
 
 ## ファイル構成
 
 | パス | 内容 |
 | --- | --- |
-| `rp2040zero-xneko.ino` | スケッチ本体 |
+| `pico-xneko.ino` | スケッチ本体 |
 | `src/neko_bitmaps.h` | 猫のビットマップ |
 
 `src/` 以下は Arduino IDE がスケッチの一部として自動でビルドします。

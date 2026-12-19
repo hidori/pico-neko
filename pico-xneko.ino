@@ -2,14 +2,15 @@
  * xneko for Raspberry Pi Pico
  *
  * X Window 版 xneko (Masayuki Koba, 1990, Public Domain) の猫を
- * RP2040-Zero + SSD1306 (128x64) + MPU6050 で動かす素朴な電子ペット。
+ * Raspberry Pi Pico などの RP2040 ボード + SSD1306 (128x64) + MPU6050 で動かす素朴な電子ペット。
  *
  * - 猫は 256x256 の枠付きの世界にいて、OLED は猫を常に画面中央にとらえて世界を覗く。
  * - 傾けると、ゼロ位置からの相対的な傾きの方向 (8 方向) に猫が走る。
  * - ボタンのクリックでゼロ位置を再設定し、猫を世界の中央に戻してお座りさせる。
  * - ボタンの長押しで白黒反転。ゼロ位置と反転状態は EEPROM (フラッシュ) に保存する。
  *
- * ボード: arduino-pico (Earle Philhower 版) の「Waveshare RP2040 Zero」
+ * ボード: arduino-pico (Earle Philhower 版) で使うボードを選ぶ
+ *        (作者の環境は「Waveshare RP2040 Zero」。Pico では GP29 が使えないので PIN_BUTTON を変える)
  * ライブラリ: Adafruit SSD1306, Adafruit GFX Library
  */
 
