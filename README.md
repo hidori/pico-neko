@@ -1,4 +1,4 @@
-# xneko for Raspberry Pi Pico
+# neko for Raspberry Pi Pico
 
 X Window 版 [xneko](https://github.com/masayuki-koba/xneko) の猫を、Raspberry Pi Pico などの RP2040 ボードと小さな OLED で飼う素朴な電子ペットです。
 
@@ -28,13 +28,13 @@ OLED と MPU6050 の電源は 3.3V につないでください。
   - Adafruit GFX Library
   - MPU6050 はライブラリを使わず、Wire でレジスタを直接読みます。
 
-リポジトリ直下の `pico-xneko.ino` を開いて書き込みます。Arduino IDE はスケッチのフォルダ名と .ino の名前が同じであることを求めるので、クローン先のフォルダ名は `pico-xneko` のままにしてください（`git clone` の既定のままで大丈夫です）。
+リポジトリ直下の `pico-neko.ino` を開いて書き込みます。Arduino IDE はスケッチのフォルダ名と .ino の名前が同じであることを求めるので、クローン先のフォルダ名は `pico-neko` のままにしてください（`git clone` の既定のままで大丈夫です）。
 
 ## ファイル構成
 
 | パス | 内容 |
 | --- | --- |
-| `pico-xneko.ino` | スケッチ本体 |
+| `pico-neko.ino` | スケッチ本体 |
 | `src/neko_bitmaps.h` | 猫のビットマップ |
 
 `src/` 以下は Arduino IDE がスケッチの一部として自動でビルドします。

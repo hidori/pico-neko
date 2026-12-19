@@ -1,5 +1,5 @@
 /*
- * xneko for Raspberry Pi Pico
+ * neko for Raspberry Pi Pico
  *
  * X Window 版 xneko (Masayuki Koba, 1990, Public Domain) の猫を
  * Raspberry Pi Pico などの RP2040 ボード + SSD1306 (128x64) + MPU6050 で動かす素朴な電子ペット。
