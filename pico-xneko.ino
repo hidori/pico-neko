@@ -76,6 +76,9 @@ const bool TILT_INVERT_Y = false;   // 画面の上下を反転する
 const uint32_t BUTTON_DEBOUNCE_MS  = 20;
 const uint32_t BUTTON_LONGPRESS_MS = 1000;
 
+// 保存データが無いときの白黒反転 (true = 反転。黒い猫を白地に表示)
+const bool DEFAULT_INVERTED = true;
+
 // 世界
 const int WORLD_W  = 256;
 const int WORLD_H  = 256;
@@ -137,7 +140,7 @@ const AnimationPattern ANIMATION[NEKO_STATE_COUNT] = {
 // 保存データ
 // ---------------------------------------------------------------
 const uint32_t SETTINGS_MAGIC = 0x4E454B4F;  // "NEKO"
-const uint16_t SETTINGS_VERSION = 1;
+const uint16_t SETTINGS_VERSION = 2;  // 2: 白黒反転を既定に変更 (古い保存データは読み捨てる)
 
 struct Settings {
   uint32_t magic;
@@ -594,7 +597,7 @@ void setup() {
     // 保存データが無ければ、起動時の姿勢をゼロ位置にする (保存はしない)
     settings.magic = SETTINGS_MAGIC;
     settings.version = SETTINGS_VERSION;
-    settings.inverted = 0;
+    settings.inverted = DEFAULT_INVERTED ? 1 : 0;
     settings.reserved = 0;
     settings.zeroX = 0;
     settings.zeroY = 0;
