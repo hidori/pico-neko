@@ -1,0 +1,6 @@
+min_version = "2026.1.4"
+
+[tools]
+gh = "2.106.0"
+arduino-cli = "1.6.1"
+make = "4.4.1"

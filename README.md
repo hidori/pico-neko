@@ -19,25 +19,55 @@ OLED と MPU6050 の電源は 3.3V につないでください。
 
 ## 開発環境
 
-- Arduino IDE
+スケッチのフォルダ名と .ino の名前は同じである必要があるので、クローン先のフォルダ名は `pico-neko` のままにしてください（`git clone` の既定のままで大丈夫です）。
+
+### arduino-cli で開発する
+
+必要なツール（arduino-cli、make、gh）は [mise](https://mise.jdx.dev/) で入れます（mise 2026.1.4 以降）。コアとライブラリは、リポジトリ内の設定（`arduino-cli.yaml`）に従って入ります。
+
+```sh
+mise install                       # ツールを入れる（make が入る前なので直接実行する）
+make install                       # ツール、コア、ライブラリを入れる
+make all                           # すべてのボード向けにビルドする（build/ に出力）
+make build/waveshare-rp2040-zero   # ボードを指定してビルドする（rpipico も指定できる）
+make upload/waveshare-rp2040-zero  # 書き込む（既定のポートは /dev/ttyACM0。UPLOAD_PORT=... で変更）
+make clean                         # build/ と .arduino/ を消す
+```
+
+GitHub に push すると、GitHub Actions が `make install` と `make all` でビルドを確認します。
+
+### Arduino IDE で開発する
+
 - ボード定義: [arduino-pico](https://github.com/earlephilhower/arduino-pico)（Earle Philhower 版）
   - 「追加のボードマネージャの URL」に `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` を追加し、ボードマネージャで「Raspberry Pi Pico/RP2040/RP2350」をインストールします。
   - 「ツール → ボード」で使うボードを選びます（RP2040-Zero なら **Waveshare RP2040 Zero**、Pico なら **Raspberry Pi Pico**）。
 - ライブラリ（ライブラリマネージャからインストール）
   - Adafruit SSD1306
   - Adafruit GFX Library
-  - MPU6050 はライブラリを使わず、Wire でレジスタを直接読みます。
 
-リポジトリ直下の `pico-neko.ino` を開いて書き込みます。Arduino IDE はスケッチのフォルダ名と .ino の名前が同じであることを求めるので、クローン先のフォルダ名は `pico-neko` のままにしてください（`git clone` の既定のままで大丈夫です）。
+リポジトリ直下の `pico-neko.ino` を開いて書き込みます。
 
-## ファイル構成
+MPU6050 はライブラリを使わず、Wire でレジスタを直接読みます。
 
-| パス | 内容 |
-| --- | --- |
-| `pico-neko.ino` | スケッチ本体 |
-| `src/neko_bitmaps.h` | 猫のビットマップ |
+## ディレクトリ構成
 
-`src/` 以下は Arduino IDE がスケッチの一部として自動でビルドします。
+```text
+.
+├── .claude/              # Claude Code の設定
+├── .github/              # GitHub の設定（CI）
+├── .gitignore            # git の除外設定
+├── AGENTS.md             # コーディングエージェント指示書
+├── CLAUDE.md             # Claude Code 指示書
+├── Makefile              # 開発作業用のタスク定義
+├── README.md             # プロジェクトの主旨と概要（このファイル）
+├── arduino-cli.yaml      # arduino-cli の設定
+├── mise.toml             # mise の設定
+├── pico-neko.ino         # スケッチ本体
+├── renovate.json         # Renovate の設定
+└── src/                  # スケッチの各部（neko_bitmaps.h: 猫のビットマップ）
+```
+
+`src/` 以下は、スケッチの一部として自動でビルドされます。
 
 ## 遊び方
 
