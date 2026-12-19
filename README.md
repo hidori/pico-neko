@@ -68,6 +68,6 @@ OLED と MPU6050 の電源は 3.3V につないでください。
 
 ## 出典とライセンス
 
-猫のビットマップ（`src/neko_bitmaps.h`）は、Masayuki Koba さんの xneko（[masayuki-koba/xneko](https://github.com/masayuki-koba/xneko) の `bitmaps/*.xbm`、32x32）を 1.5 倍の 48x48 に拡大し、C 配列に変換したものです。拡大は、ドット絵向けの Scale3x で 3 倍にしてから、2x2 のうち 1 点でも立っていれば残す方法で半分に縮小しています。xneko は原作者により Public Domain Software として公開されており、README と xneko.c に「転載・改良は自由に行って下さい」と明記されています。
+猫のビットマップ（`src/neko_bitmaps.h`）は、Masayuki Koba さんの xneko（[masayuki-koba/xneko](https://github.com/masayuki-koba/xneko) の `bitmaps/*.xbm`、32x32）を 1.5 倍の 48x48 に拡大し、C 配列に変換したものです。拡大は、ドット絵向けの Scale3x で 3 倍にして半分に縮小したあと、細線化で線を 1 ピクセルの太さに戻しています。元の絵のベタ塗り部分と、目や鼻のような孤立した点は、単純拡大したものを重ねて残しています。xneko は原作者により Public Domain Software として公開されており、README と xneko.c に「転載・改良は自由に行って下さい」と明記されています。
 
 猫の状態遷移と 8 方向の判定は、xneko.c の処理をもとにしています。
