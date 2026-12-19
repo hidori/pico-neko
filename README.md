@@ -1,0 +1,61 @@
+# xneko for RP2040-Zero
+
+X Window 版 [xneko](https://github.com/masayuki-koba/xneko) の猫を、RP2040-Zero と小さな OLED で飼う素朴な電子ペットです。
+
+猫は 256x256 の枠に囲まれた世界にいて、128x64 の OLED は猫を常に画面中央にとらえてその世界を覗きます。本体を傾けると、猫は傾けた方向（8 方向）に走ります。
+
+## ハードウェア
+
+| 部品 | 接続 |
+| --- | --- |
+| RP2040-Zero (Waveshare) | |
+| OLED 128x64 SSD1306 (I2C, 0x3C) | SDA = GP4, SCL = GP5 |
+| MPU6050 (I2C, 0x68) | SDA = GP4, SCL = GP5（OLED と共用） |
+| タクトスイッチ | GP29 と GND の間。MCU 内蔵プルアップを使用 |
+
+OLED と MPU6050 の電源は 3.3V につないでください。
+
+## 開発環境
+
+- Arduino IDE
+- ボード定義: [arduino-pico](https://github.com/earlephilhower/arduino-pico)（Earle Philhower 版）
+  - 「追加のボードマネージャの URL」に `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` を追加し、ボードマネージャで「Raspberry Pi Pico/RP2040/RP2350」をインストールします。
+  - 「ツール → ボード」で **Waveshare RP2040 Zero** を選びます。
+- ライブラリ（ライブラリマネージャからインストール）
+  - Adafruit SSD1306
+  - Adafruit GFX Library
+  - MPU6050 はライブラリを使わず、Wire でレジスタを直接読みます。
+
+`rp2040zero-xneko/rp2040zero-xneko.ino` を開いて書き込みます。
+
+## 遊び方
+
+- 起動すると、猫は世界の中央でお座りします。しばらくすると、顔を洗う → 頭をかく → あくび → 寝る、と進みます。
+- 本体を傾けると猫は目覚め、ゼロ位置から見て傾いた方向に走ります。
+  - 途中で水平に戻すと、その場でお座りし、しばらくするとまた寝ます。
+  - 壁に着いても傾けたままなら、壁際で走り続けます。
+  - 壁際で水平に戻すと、壁をカリカリ引っ掻き、その後 頭をかく → あくび → 寝る、と進みます。
+- ボタンをクリックすると、そのときの傾きを新しいゼロ位置として記憶し、猫を世界の中央に戻してお座りさせます。
+- ボタンを約 1 秒長押しすると、画面の白黒が反転します。
+- ゼロ位置と白黒反転の状態はフラッシュ（EEPROM ライブラリ）に保存され、次回の起動時に読み込まれます。一度もクリックしていないときは、起動時の姿勢をゼロ位置にします。
+
+## 調整
+
+スケッチ先頭の定数で調整できます。
+
+| 定数 | 内容 | 初期値 |
+| --- | --- | --- |
+| `TICK_MS` | 1 コマの時間 | 125 ms（xneko と同じ） |
+| `NEKO_SPEED` | 1 コマの移動量 | 16 px（xneko と同じ） |
+| `NEKO_*_TIME` | 各状態の長さ（2 コマで 1） | xneko と同じ |
+| `TILT_ON_DEG` / `TILT_OFF_DEG` | 傾いたとみなす角度 / 水平に戻ったとみなす角度 | 8° / 6° |
+| `TILT_SWAP_XY` / `TILT_INVERT_X` / `TILT_INVERT_Y` | センサーの軸と画面の向きの対応 | MPU6050 の +X が画面の右、+Y が画面の上 |
+| `BUTTON_LONGPRESS_MS` | 長押しとみなす時間 | 1000 ms |
+
+猫の走る向きが傾きと合わない場合は、MPU6050 の取り付け向きに合わせて `TILT_*` を変えてください。
+
+## 出典とライセンス
+
+猫のビットマップ（`rp2040zero-xneko/neko_bitmaps.h`）は、Masayuki Koba さんの xneko（[masayuki-koba/xneko](https://github.com/masayuki-koba/xneko) の `bitmaps/*.xbm`）を C 配列に変換したものです。xneko は原作者により Public Domain Software として公開されており、README と xneko.c に「転載・改良は自由に行って下さい」と明記されています。
+
+猫の状態遷移と 8 方向の判定は、xneko.c の処理をもとにしています。

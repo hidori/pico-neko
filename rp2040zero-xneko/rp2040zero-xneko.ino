@@ -1,0 +1,628 @@
+/*
+ * xneko for RP2040-Zero
+ *
+ * X Window 版 xneko (Masayuki Koba, 1990, Public Domain) の猫を
+ * RP2040-Zero + SSD1306 (128x64) + MPU6050 で動かす素朴な電子ペット。
+ *
+ * - 猫は 256x256 の枠付きの世界にいて、OLED は猫を常に画面中央にとらえて世界を覗く。
+ * - 傾けると、ゼロ位置からの相対的な傾きの方向 (8 方向) に猫が走る。
+ * - ボタンのクリックでゼロ位置を再設定し、猫を世界の中央に戻してお座りさせる。
+ * - ボタンの長押しで白黒反転。ゼロ位置と反転状態は EEPROM (フラッシュ) に保存する。
+ *
+ * ボード: arduino-pico (Earle Philhower 版) の「Waveshare RP2040 Zero」
+ * ライブラリ: Adafruit SSD1306, Adafruit GFX Library
+ */
+
+#include <Wire.h>
+#include <EEPROM.h>
+#include <math.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
+#include "neko_bitmaps.h"
+
+// ---------------------------------------------------------------
+// ハードウェア設定
+// ---------------------------------------------------------------
+const uint8_t PIN_I2C_SDA = 4;
+const uint8_t PIN_I2C_SCL = 5;
+const uint8_t PIN_BUTTON  = 29;     // 内蔵プルアップを使用。押すと LOW
+
+const uint8_t OLED_ADDR    = 0x3C;
+const uint8_t MPU6050_ADDR = 0x68;
+
+const int SCREEN_W = 128;
+const int SCREEN_H = 64;
+
+// ---------------------------------------------------------------
+// 調整用の値
+// ---------------------------------------------------------------
+// 時間・速度は xneko と同じ
+const uint32_t TICK_MS = 125;       // xneko の INTERVAL (125000us)
+const int NEKO_SPEED   = 16;        // 1 コマあたりの移動量 (ピクセル)
+
+// 状態カウンタは 2 コマ (250ms) に 1 増える (xneko と同じ)
+const int NEKO_STOP_TIME  = 4;
+const int NEKO_JARE_TIME  = 10;
+const int NEKO_KAKI_TIME  = 4;
+const int NEKO_AKUBI_TIME = 3;
+const int NEKO_AWAKE_TIME = 3;
+const int NEKO_TOGI_TIME  = 10;
+
+// 傾きの不感帯 (度)。ON を超えたら傾いた、OFF を下回ったら水平とみなす
+const float TILT_ON_DEG  = 8.0f;
+const float TILT_OFF_DEG = 6.0f;
+
+// 加速度の平滑化係数 (0 < a <= 1。小さいほど滑らか)
+const float ACCEL_SMOOTHING = 0.3f;
+
+// センサーの軸と画面の向きの対応。
+// 初期値は「MPU6050 の +X が画面の右、+Y が画面の上」を想定 (推定)。
+// 実機で向きが合わない場合はここを変える。
+const bool TILT_SWAP_XY  = false;   // センサーの X と Y を入れ替える
+const bool TILT_INVERT_X = false;   // 画面の左右を反転する
+const bool TILT_INVERT_Y = false;   // 画面の上下を反転する
+
+// ボタン
+const uint32_t BUTTON_DEBOUNCE_MS  = 20;
+const uint32_t BUTTON_LONGPRESS_MS = 1000;
+
+// 世界
+const int WORLD_W  = 256;
+const int WORLD_H  = 256;
+const int BITMAP_W = 32;
+const int BITMAP_H = 32;
+
+// ---------------------------------------------------------------
+// 猫の状態 (xneko と同じ並び)
+// ---------------------------------------------------------------
+enum NekoState {
+  NEKO_STOP,      // 立ち止まった (お座り)
+  NEKO_JARE,      // 顔を洗っている
+  NEKO_KAKI,      // 頭を掻いている
+  NEKO_AKUBI,     // あくびをしている
+  NEKO_SLEEP,     // 寝てしまった
+  NEKO_AWAKE,     // 目が覚めた
+  NEKO_U_MOVE,
+  NEKO_D_MOVE,
+  NEKO_L_MOVE,
+  NEKO_R_MOVE,
+  NEKO_UL_MOVE,
+  NEKO_UR_MOVE,
+  NEKO_DL_MOVE,
+  NEKO_DR_MOVE,
+  NEKO_U_TOGI,    // 上の壁を引っ掻いている
+  NEKO_D_TOGI,
+  NEKO_L_TOGI,
+  NEKO_R_TOGI,
+  NEKO_STATE_COUNT
+};
+
+struct AnimationPattern {
+  const uint8_t *tickEven;
+  const uint8_t *tickOdd;
+};
+
+const AnimationPattern ANIMATION[NEKO_STATE_COUNT] = {
+  { neko_mati2,    neko_mati2    },  // NEKO_STOP
+  { neko_jare2,    neko_mati2    },  // NEKO_JARE
+  { neko_kaki1,    neko_kaki2    },  // NEKO_KAKI
+  { neko_mati3,    neko_mati3    },  // NEKO_AKUBI
+  { neko_sleep1,   neko_sleep2   },  // NEKO_SLEEP
+  { neko_awake,    neko_awake    },  // NEKO_AWAKE
+  { neko_up1,      neko_up2      },  // NEKO_U_MOVE
+  { neko_down1,    neko_down2    },  // NEKO_D_MOVE
+  { neko_left1,    neko_left2    },  // NEKO_L_MOVE
+  { neko_right1,   neko_right2   },  // NEKO_R_MOVE
+  { neko_upleft1,  neko_upleft2  },  // NEKO_UL_MOVE
+  { neko_upright1, neko_upright2 },  // NEKO_UR_MOVE
+  { neko_dwleft1,  neko_dwleft2  },  // NEKO_DL_MOVE
+  { neko_dwright1, neko_dwright2 },  // NEKO_DR_MOVE
+  { neko_utogi1,   neko_utogi2   },  // NEKO_U_TOGI
+  { neko_dtogi1,   neko_dtogi2   },  // NEKO_D_TOGI
+  { neko_ltogi1,   neko_ltogi2   },  // NEKO_L_TOGI
+  { neko_rtogi1,   neko_rtogi2   },  // NEKO_R_TOGI
+};
+
+const int MAX_TICK = 9999;  // 奇数であること (xneko と同じ)
+
+// ---------------------------------------------------------------
+// 保存データ
+// ---------------------------------------------------------------
+const uint32_t SETTINGS_MAGIC = 0x4E454B4F;  // "NEKO"
+const uint16_t SETTINGS_VERSION = 1;
+
+struct Settings {
+  uint32_t magic;
+  uint16_t version;
+  uint8_t  inverted;
+  uint8_t  reserved;
+  float    zeroX, zeroY, zeroZ;   // ゼロ位置の重力方向 (単位ベクトル)
+};
+
+// ---------------------------------------------------------------
+// グローバル変数
+// ---------------------------------------------------------------
+Adafruit_SSD1306 display(SCREEN_W, SCREEN_H, &Wire, -1);
+
+Settings settings;
+
+NekoState nekoState = NEKO_STOP;
+int nekoTickCount  = 0;
+int nekoStateCount = 0;
+int nekoX = 0, nekoY = 0;           // 世界座標 (猫の左上)
+int nekoMoveDx = 0, nekoMoveDy = 0; // 直前の移動方向 (壁判定に使う)
+
+// 傾き
+bool  mpuOk = false;
+float accX = 0, accY = 0, accZ = 1; // 平滑化した重力方向 (単位ベクトル)
+bool  tilted = false;
+float tiltScreenX = 0, tiltScreenY = 0;  // 画面座標系の傾き (下り方向)
+
+// ボタン
+bool     buttonStable = false;      // true = 押されている
+bool     buttonLastRaw = false;
+uint32_t buttonChangedAt = 0;
+uint32_t buttonPressedAt = 0;
+bool     longPressHandled = false;
+
+uint32_t lastTickAt = 0;
+
+const float SIN_PI_PER_8        = sinf(M_PI / 8.0f);
+const float SIN_PI_PER_8_TIMES3 = sinf(M_PI / 8.0f * 3.0f);
+
+// ---------------------------------------------------------------
+// MPU6050
+// ---------------------------------------------------------------
+void mpuWrite(uint8_t reg, uint8_t value) {
+  Wire.beginTransmission(MPU6050_ADDR);
+  Wire.write(reg);
+  Wire.write(value);
+  Wire.endTransmission();
+}
+
+bool mpuBegin() {
+  Wire.beginTransmission(MPU6050_ADDR);
+  if (Wire.endTransmission() != 0) {
+    return false;
+  }
+  mpuWrite(0x6B, 0x00);  // PWR_MGMT_1: スリープ解除
+  delay(10);
+  mpuWrite(0x1A, 0x03);  // CONFIG: DLPF 約 44Hz
+  mpuWrite(0x1C, 0x00);  // ACCEL_CONFIG: ±2g
+  return true;
+}
+
+// 重力方向を単位ベクトルで読む。失敗したら false
+bool mpuReadAccel(float &x, float &y, float &z) {
+  Wire.beginTransmission(MPU6050_ADDR);
+  Wire.write(0x3B);  // ACCEL_XOUT_H
+  if (Wire.endTransmission(false) != 0) {
+    return false;
+  }
+  if (Wire.requestFrom((int)MPU6050_ADDR, 6) != 6) {
+    return false;
+  }
+  int16_t rx = (Wire.read() << 8) | Wire.read();
+  int16_t ry = (Wire.read() << 8) | Wire.read();
+  int16_t rz = (Wire.read() << 8) | Wire.read();
+  float fx = rx, fy = ry, fz = rz;
+  float len = sqrtf(fx * fx + fy * fy + fz * fz);
+  if (len < 1.0f) {
+    return false;
+  }
+  x = fx / len;
+  y = fy / len;
+  z = fz / len;
+  return true;
+}
+
+void normalize(float &x, float &y, float &z) {
+  float len = sqrtf(x * x + y * y + z * z);
+  if (len > 0.0f) {
+    x /= len;
+    y /= len;
+    z /= len;
+  }
+}
+
+// ゼロ位置用に、少し時間をかけて平均をとる
+bool mpuReadAverage(float &x, float &y, float &z) {
+  float sx = 0, sy = 0, sz = 0;
+  int n = 0;
+  for (int i = 0; i < 16; i++) {
+    float ax, ay, az;
+    if (mpuReadAccel(ax, ay, az)) {
+      sx += ax;
+      sy += ay;
+      sz += az;
+      n++;
+    }
+    delay(5);
+  }
+  if (n == 0) {
+    return false;
+  }
+  x = sx;
+  y = sy;
+  z = sz;
+  normalize(x, y, z);
+  return true;
+}
+
+// 傾きを更新する (1 コマに 1 回)
+void updateTilt() {
+  if (!mpuOk) {
+    tilted = false;
+    return;
+  }
+  float ax, ay, az;
+  if (!mpuReadAccel(ax, ay, az)) {
+    return;
+  }
+  accX += (ax - accX) * ACCEL_SMOOTHING;
+  accY += (ay - accY) * ACCEL_SMOOTHING;
+  accZ += (az - accZ) * ACCEL_SMOOTHING;
+  normalize(accX, accY, accZ);
+
+  // ゼロ位置からの傾き角
+  float dot = accX * settings.zeroX + accY * settings.zeroY + accZ * settings.zeroZ;
+  dot = constrain(dot, -1.0f, 1.0f);
+  float angleDeg = acosf(dot) * 180.0f / M_PI;
+
+  if (tilted) {
+    tilted = angleDeg > TILT_OFF_DEG;
+  } else {
+    tilted = angleDeg > TILT_ON_DEG;
+  }
+
+  // 傾いた方向。重力方向の変化の逆向きが「下り」になる。
+  float dx = -(accX - settings.zeroX);
+  float dy = -(accY - settings.zeroY);
+  if (TILT_SWAP_XY) {
+    float t = dx;
+    dx = dy;
+    dy = t;
+  }
+  // センサーの +Y は画面の上、画面座標の +Y は下
+  float sx = dx;
+  float sy = -dy;
+  if (TILT_INVERT_X) sx = -sx;
+  if (TILT_INVERT_Y) sy = -sy;
+  tiltScreenX = sx;
+  tiltScreenY = sy;
+}
+
+// ---------------------------------------------------------------
+// 設定の保存
+// ---------------------------------------------------------------
+void saveSettings() {
+  EEPROM.put(0, settings);
+  EEPROM.commit();
+}
+
+bool loadSettings() {
+  EEPROM.get(0, settings);
+  if (settings.magic != SETTINGS_MAGIC || settings.version != SETTINGS_VERSION) {
+    return false;
+  }
+  if (!isfinite(settings.zeroX) || !isfinite(settings.zeroY) || !isfinite(settings.zeroZ)) {
+    return false;
+  }
+  normalize(settings.zeroX, settings.zeroY, settings.zeroZ);
+  return true;
+}
+
+// ---------------------------------------------------------------
+// 猫 (xneko の処理をもとにしている)
+// ---------------------------------------------------------------
+void setNekoState(NekoState state) {
+  nekoTickCount = 0;
+  nekoStateCount = 0;
+  nekoState = state;
+}
+
+void tickCount() {
+  if (++nekoTickCount >= MAX_TICK) {
+    nekoTickCount = 0;
+  }
+  if (nekoTickCount % 2 == 0) {
+    if (nekoStateCount < MAX_TICK) {
+      nekoStateCount++;
+    }
+  }
+}
+
+void resetNeko() {
+  nekoX = (WORLD_W - BITMAP_W) / 2;
+  nekoY = (WORLD_H - BITMAP_H) / 2;
+  nekoMoveDx = 0;
+  nekoMoveDy = 0;
+  setNekoState(NEKO_STOP);
+}
+
+// 傾きから移動量を求める (xneko の CalcDxDy に相当)
+void calcDxDy(int &dx, int &dy) {
+  if (!tilted) {
+    dx = 0;
+    dy = 0;
+    return;
+  }
+  float len = sqrtf(tiltScreenX * tiltScreenX + tiltScreenY * tiltScreenY);
+  if (len < 1e-6f) {
+    dx = 0;
+    dy = 0;
+    return;
+  }
+  dx = (int)lroundf(NEKO_SPEED * tiltScreenX / len);
+  dy = (int)lroundf(NEKO_SPEED * tiltScreenY / len);
+}
+
+// 移動方向から状態を決める (xneko の NekoDirection と同じ判定)
+NekoState directionState(int dx, int dy) {
+  if (dx == 0 && dy == 0) {
+    return NEKO_STOP;
+  }
+  float largeX = dx;
+  float largeY = -dy;
+  float sinTheta = largeY / sqrtf(largeX * largeX + largeY * largeY);
+
+  if (dx > 0) {
+    if (sinTheta > SIN_PI_PER_8_TIMES3) return NEKO_U_MOVE;
+    if (sinTheta > SIN_PI_PER_8)        return NEKO_UR_MOVE;
+    if (sinTheta > -SIN_PI_PER_8)       return NEKO_R_MOVE;
+    if (sinTheta > -SIN_PI_PER_8_TIMES3) return NEKO_DR_MOVE;
+    return NEKO_D_MOVE;
+  } else {
+    if (sinTheta > SIN_PI_PER_8_TIMES3) return NEKO_U_MOVE;
+    if (sinTheta > SIN_PI_PER_8)        return NEKO_UL_MOVE;
+    if (sinTheta > -SIN_PI_PER_8)       return NEKO_L_MOVE;
+    if (sinTheta > -SIN_PI_PER_8_TIMES3) return NEKO_DL_MOVE;
+    return NEKO_D_MOVE;
+  }
+}
+
+void nekoDirection(int dx, int dy) {
+  NekoState newState = directionState(dx, dy);
+  if (nekoState != newState) {
+    setNekoState(newState);
+  }
+}
+
+// 直前の移動方向の壁に接していれば、その壁を引っ掻く状態を返す
+bool wallTogiState(NekoState &state) {
+  if (nekoMoveDx < 0 && nekoX <= 0) {
+    state = NEKO_L_TOGI;
+  } else if (nekoMoveDx > 0 && nekoX >= WORLD_W - BITMAP_W) {
+    state = NEKO_R_TOGI;
+  } else if (nekoMoveDy < 0 && nekoY <= 0) {
+    state = NEKO_U_TOGI;
+  } else if (nekoMoveDy > 0 && nekoY >= WORLD_H - BITMAP_H) {
+    state = NEKO_D_TOGI;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+void nekoThink() {
+  int dx, dy;
+  calcDxDy(dx, dy);
+
+  tickCount();
+
+  switch (nekoState) {
+    case NEKO_STOP:
+      if (tilted) { setNekoState(NEKO_AWAKE); break; }
+      if (nekoStateCount < NEKO_STOP_TIME) break;
+      setNekoState(NEKO_JARE);
+      break;
+
+    case NEKO_JARE:
+      if (tilted) { setNekoState(NEKO_AWAKE); break; }
+      if (nekoStateCount < NEKO_JARE_TIME) break;
+      setNekoState(NEKO_KAKI);
+      break;
+
+    case NEKO_KAKI:
+      if (tilted) { setNekoState(NEKO_AWAKE); break; }
+      if (nekoStateCount < NEKO_KAKI_TIME) break;
+      setNekoState(NEKO_AKUBI);
+      break;
+
+    case NEKO_AKUBI:
+      if (tilted) { setNekoState(NEKO_AWAKE); break; }
+      if (nekoStateCount < NEKO_AKUBI_TIME) break;
+      setNekoState(NEKO_SLEEP);
+      break;
+
+    case NEKO_SLEEP:
+      if (tilted) { setNekoState(NEKO_AWAKE); break; }
+      break;
+
+    case NEKO_AWAKE:
+      if (nekoStateCount < NEKO_AWAKE_TIME) break;
+      nekoDirection(dx, dy);
+      break;
+
+    case NEKO_U_MOVE:
+    case NEKO_D_MOVE:
+    case NEKO_L_MOVE:
+    case NEKO_R_MOVE:
+    case NEKO_UL_MOVE:
+    case NEKO_UR_MOVE:
+    case NEKO_DL_MOVE:
+    case NEKO_DR_MOVE:
+      if (dx == 0 && dy == 0) {
+        // 水平に戻った: 壁際ならカリカリ、そうでなければその場でお座り
+        NekoState togi;
+        if (wallTogiState(togi)) {
+          setNekoState(togi);
+        } else {
+          setNekoState(NEKO_STOP);
+        }
+        break;
+      }
+      // 傾いている間は走り続ける。壁に着いたら壁際で走るアニメーションを続ける
+      nekoMoveDx = dx;
+      nekoMoveDy = dy;
+      nekoX = constrain(nekoX + dx, 0, WORLD_W - BITMAP_W);
+      nekoY = constrain(nekoY + dy, 0, WORLD_H - BITMAP_H);
+      nekoDirection(dx, dy);
+      break;
+
+    case NEKO_U_TOGI:
+    case NEKO_D_TOGI:
+    case NEKO_L_TOGI:
+    case NEKO_R_TOGI:
+      if (tilted) { setNekoState(NEKO_AWAKE); break; }
+      if (nekoStateCount < NEKO_TOGI_TIME) break;
+      setNekoState(NEKO_KAKI);
+      break;
+
+    default:
+      setNekoState(NEKO_STOP);
+      break;
+  }
+}
+
+// ---------------------------------------------------------------
+// 描画
+// ---------------------------------------------------------------
+void drawWorld() {
+  // 猫が画面中央に来るように世界を覗く
+  int catScreenX = (SCREEN_W - BITMAP_W) / 2;
+  int catScreenY = (SCREEN_H - BITMAP_H) / 2;
+  int viewX = nekoX - catScreenX;
+  int viewY = nekoY - catScreenY;
+
+  display.clearDisplay();
+
+  // 世界の枠 (猫が動ける範囲の外周)
+  display.drawRect(-viewX - 1, -viewY - 1, WORLD_W + 2, WORLD_H + 2, SSD1306_WHITE);
+
+  // 猫 (xneko と同じく、寝ているときだけ絵の切り替えをゆっくりにする)
+  const AnimationPattern &pat = ANIMATION[nekoState];
+  const uint8_t *bits;
+  if (nekoState != NEKO_SLEEP) {
+    bits = (nekoTickCount % 2 == 0) ? pat.tickEven : pat.tickOdd;
+  } else {
+    bits = (nekoTickCount % 8 <= 3) ? pat.tickEven : pat.tickOdd;
+  }
+  display.drawXBitmap(catScreenX, catScreenY, bits, BITMAP_W, BITMAP_H, SSD1306_WHITE);
+
+  display.display();
+}
+
+// ---------------------------------------------------------------
+// ボタン
+// ---------------------------------------------------------------
+void onButtonClick() {
+  float x, y, z;
+  if (mpuOk && mpuReadAverage(x, y, z)) {
+    settings.zeroX = x;
+    settings.zeroY = y;
+    settings.zeroZ = z;
+    accX = x;
+    accY = y;
+    accZ = z;
+    tilted = false;
+    saveSettings();
+  }
+  resetNeko();
+  Serial.println("click: zero position reset");
+}
+
+void onButtonLongPress() {
+  settings.inverted = settings.inverted ? 0 : 1;
+  display.invertDisplay(settings.inverted);
+  saveSettings();
+  Serial.println(settings.inverted ? "long press: inverted" : "long press: normal");
+}
+
+void updateButton() {
+  uint32_t now = millis();
+  bool raw = digitalRead(PIN_BUTTON) == LOW;
+  if (raw != buttonLastRaw) {
+    buttonLastRaw = raw;
+    buttonChangedAt = now;
+  }
+  if (raw != buttonStable && now - buttonChangedAt >= BUTTON_DEBOUNCE_MS) {
+    buttonStable = raw;
+    if (buttonStable) {
+      buttonPressedAt = now;
+      longPressHandled = false;
+    } else if (!longPressHandled) {
+      onButtonClick();
+    }
+  }
+  if (buttonStable && !longPressHandled && now - buttonPressedAt >= BUTTON_LONGPRESS_MS) {
+    longPressHandled = true;
+    onButtonLongPress();
+  }
+}
+
+// ---------------------------------------------------------------
+// setup / loop
+// ---------------------------------------------------------------
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(PIN_BUTTON, INPUT_PULLUP);
+
+  Wire.setSDA(PIN_I2C_SDA);
+  Wire.setSCL(PIN_I2C_SCL);
+  Wire.begin();
+  Wire.setClock(400000);
+
+  if (!display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR)) {
+    Serial.println("SSD1306 not found");
+  }
+
+  mpuOk = mpuBegin();
+  if (!mpuOk) {
+    Serial.println("MPU6050 not found");
+  }
+
+  EEPROM.begin(256);
+  if (!loadSettings()) {
+    // 保存データが無ければ、起動時の姿勢をゼロ位置にする (保存はしない)
+    settings.magic = SETTINGS_MAGIC;
+    settings.version = SETTINGS_VERSION;
+    settings.inverted = 0;
+    settings.reserved = 0;
+    settings.zeroX = 0;
+    settings.zeroY = 0;
+    settings.zeroZ = 1;
+    float x, y, z;
+    if (mpuOk && mpuReadAverage(x, y, z)) {
+      settings.zeroX = x;
+      settings.zeroY = y;
+      settings.zeroZ = z;
+    }
+  }
+  accX = settings.zeroX;
+  accY = settings.zeroY;
+  accZ = settings.zeroZ;
+
+  display.invertDisplay(settings.inverted);
+
+  resetNeko();
+  drawWorld();
+  lastTickAt = millis();
+}
+
+void loop() {
+  updateButton();
+
+  uint32_t now = millis();
+  if (now - lastTickAt >= TICK_MS) {
+    lastTickAt += TICK_MS;
+    if (now - lastTickAt >= TICK_MS) {
+      lastTickAt = now;  // 大きく遅れたら追いつかずに捨てる
+    }
+    updateTilt();
+    drawWorld();   // xneko と同じく、描いてから次の状態を考える
+    nekoThink();
+  }
+}
