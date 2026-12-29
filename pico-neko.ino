@@ -259,6 +259,21 @@ bool mpuReadAverage(float &x, float &y, float &z) {
   return true;
 }
 
+// ゼロ位置から見た傾きを求める。
+// ゼロ位置の重力方向 (zx, zy, zz) が +Z に重なるように回転させてから、重力方向 (ax, ay, az) の X、Y を取り出す。
+// 単純に X、Y の差をとると、立てて持った姿勢をゼロ位置にしたとき、手前と奥のどちらに傾けても同じ向きになる。
+void tiltFromZero(float ax, float ay, float az, float zx, float zy, float zz, float &x, float &y) {
+  float d = 1.0f + zz;
+  if (d < 1e-3f) {  // 画面が真下を向いたゼロ位置では回転が決まらないので、差で代用する
+    x = ax - zx;
+    y = ay - zy;
+    return;
+  }
+  float k = (ax * zx + ay * zy + az * zz + az) / d;
+  x = ax - k * zx;
+  y = ay - k * zy;
+}
+
 // 傾きを更新する (1 コマに 1 回)
 void updateTilt() {
   if (!mpuOk) {
@@ -286,8 +301,10 @@ void updateTilt() {
   }
 
   // 傾いた方向。重力方向の変化の逆向きが「下り」になる。
-  float dx = -(accX - settings.zeroX);
-  float dy = -(accY - settings.zeroY);
+  float dx, dy;
+  tiltFromZero(accX, accY, accZ, settings.zeroX, settings.zeroY, settings.zeroZ, dx, dy);
+  dx = -dx;
+  dy = -dy;
   if (TILT_SWAP_XY) {
     float t = dx;
     dx = dy;
