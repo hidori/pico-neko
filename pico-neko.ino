@@ -4,7 +4,7 @@
  * X Window 版 xneko (Masayuki Koba, 1990, Public Domain) の猫を
  * Raspberry Pi Pico などの RP2040 ボード + SSD1306 (128x64) + MPU6050 で動かす素朴な電子ペット。
  *
- * - 猫は 256x256 の枠付きの世界にいて、OLED は猫を常に画面中央にとらえて世界を覗く。
+ * - 猫は 256x256 の世界にいて、OLED は猫を常に画面中央にとらえて世界を覗く。世界の外は塗りつぶす。
  * - 傾けると、ゼロ位置からの相対的な傾きの方向 (8 方向) に猫が走る。
  * - ボタンのクリックでゼロ位置を再設定し、猫を世界の中央に戻してお座りさせる。
  * - ボタンの長押しで白黒反転。ゼロ位置と反転状態は EEPROM (フラッシュ) に保存する。
@@ -522,10 +522,9 @@ void drawWorld() {
   int viewX = (int)lroundf(nekoX) - catScreenX;
   int viewY = (int)lroundf(nekoY) - catScreenY;
 
-  display.clearDisplay();
-
-  // 世界の枠 (猫が動ける範囲の外周)
-  display.drawRect(-viewX - 1, -viewY - 1, WORLD_W + 2, WORLD_H + 2, SSD1306_WHITE);
+  // 世界の外を線と同じ色で塗りつぶし、猫が動ける範囲だけを背景色にする
+  display.fillScreen(SSD1306_WHITE);
+  display.fillRect(-viewX, -viewY, WORLD_W, WORLD_H, SSD1306_BLACK);
 
   // 猫 (xneko と同じく、寝ているときだけ絵の切り替えをゆっくりにする)
   const AnimationPattern &pat = ANIMATION[nekoState];
