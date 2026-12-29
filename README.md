@@ -58,6 +58,7 @@ MPU6050 はライブラリを使わず、Wire でレジスタを直接読みま�
 ├── .gitignore            # git の除外設定
 ├── AGENTS.md             # コーディングエージェント指示書
 ├── CLAUDE.md             # Claude Code 指示書
+├── LICENSE               # ライセンス（Apache License 2.0）の条文
 ├── Makefile              # 開発作業用のタスク定義
 ├── README.md             # プロジェクトの主旨と概要（このファイル）
 ├── arduino-cli.yaml      # arduino-cli の設定
@@ -97,8 +98,14 @@ MPU6050 はライブラリを使わず、Wire でレジスタを直接読みま�
 
 猫の走る向きが傾きと合わない場合は、MPU6050 の取り付け向きに合わせて `TILT_*` を変えてください。
 
-## 出典とライセンス
+## 出典
 
 猫のビットマップ（`src/neko_bitmaps.h`）は、Masayuki Koba さんの xneko（[masayuki-koba/xneko](https://github.com/masayuki-koba/xneko) の `bitmaps/*.xbm`、32x32）を 1.5 倍の 48x48 に拡大し、C 配列に変換したものです。拡大は、ドット絵向けの Scale3x で 3 倍にして半分に縮小したあと、細線化で線を 1 ピクセルの太さに戻しています。目や鼻のような孤立した点は、消えないように単純拡大したものを重ねて残しています。xneko は原作者により Public Domain Software として公開されており、README と xneko.c に「転載・改良は自由に行って下さい」と明記されています。
 
 猫の状態遷移と 8 方向の判定は、xneko.c の処理をもとにしています。
+
+## ライセンス
+
+Copyright 2026 Hiroaki SHIBUKI
+
+このプロジェクトは [Apache License 2.0](LICENSE) で公開しています。猫の絵の元データ（xneko のビットマップ）は Public Domain です（「出典」を参照）。
